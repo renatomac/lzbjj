@@ -1,0 +1,10 @@
+{% extends "layout.html" %}{% block content %}
+<div class="container py-4"><a href="{% url 'viewMember' member.pk %}?tab=payments">Back to member</a>
+<h1>Membership &amp; payments</h1><h2>{{ member }}</h2>
+<p>Set the plan, authorized payer and billing dates. Saving settings does not charge a card.</p>
+<form method="post" class="card card-body mb-4">{% csrf_token %}{{ form.as_p }}<button class="btn btn-primary" type="submit">Save membership payment settings</button></form>
+{% if setup %}<a class="btn btn-primary" href="{% url 'payments:invoice-request' member.pk %}">Create payment request</a>{% endif %}
+<h2 class="mt-4">Invoices and payment status</h2>{% include 'payments/member_invoice_list.html' %}
+<h2>Monthly autopay</h2><p>Autopay requires the payer's separate consent. A saved card alone does not authorize recurring collection.</p>
+{% if setup %}<a href="{% url 'payments:autopay-offer' member.pk %}">Configure monthly autopay</a>{% endif %}
+{% for agreement in agreements %}<p>${{ agreement.amount }} monthly from {{ agreement.start_date }} — {{ agreement.state }}. <a href="{% url 'payments:autopay' agreement.pk %}">Review agreement</a></p>{% empty %}<p>No autopay agreement.</p>{% endfor %}</div>{% endblock %}

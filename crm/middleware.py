@@ -12,7 +12,7 @@ class MemberAccessMiddleware:
         if request.user.is_staff or request.user.is_superuser or request.user.is_coach:
             return self.get_response(request)
 
-        allowed_prefixes = ("/chat", "/timers", "/logout", "/static", "/media", "/change-password")
+        allowed_prefixes = ("/chat", "/timers", "/logout", "/static", "/media", "/change-password", "/payments/", "/api/payments/")
         if request.path.startswith(allowed_prefixes):
             return self.get_response(request)
 

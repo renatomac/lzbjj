@@ -84,6 +84,7 @@
                 </div>
 
                 <div class="tab-pane fade{% if show_payments_tab %} show active{% endif %}" id="payments" role="tabpanel" aria-labelledby="payments-tab">
+                    {% if can_record_payment %}<p><a class="btn btn-primary" href="{% url 'payments:member-billing' member.pk %}">Configure membership &amp; payments</a></p>{% include 'payments/member_invoice_list.html' %}{% endif %}
                     {% if can_record_payment and member.membership_payment_method != 'credit_card' %}
                     <form method="post" action="{% url 'viewMember' member.pk %}?tab=payments" class="card card-body mb-3 manual-payment-form">
                         {% csrf_token %}

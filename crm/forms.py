@@ -292,6 +292,12 @@ class MemberForm(forms.ModelForm):
         if dob and dob > today:
             self.add_error("date_of_birth", "Date of birth cannot be in the future.")
         start = cleaned_data.get("membership_start_date")
+        if self.instance.pk:
+            from payments.member_services import collection_active
+            if collection_active(self.instance):
+                for field in ("plan", "membership_payment_method", "membership_start_date", "membership_end_date"):
+                    if field in self.changed_data:
+                        self.add_error(field, "Cancel and reconcile autopay before changing membership billing.")
         end = cleaned_data.get("membership_end_date")
         if start and end and end < start:
             self.add_error("membership_end_date", "Membership end date cannot precede its start date.")
@@ -474,6 +480,8 @@ class StaffForm(forms.ModelForm):
 
 
 class PlanForm(forms.ModelForm):
+    enroll_price = forms.DecimalField(label="One-time enrollment fee", min_value=0, max_digits=5, decimal_places=2)
+    membership_price = forms.DecimalField(label="Monthly membership fee", min_value=0, max_digits=5, decimal_places=2)
     class Meta:
         model = Plan
         fields = [

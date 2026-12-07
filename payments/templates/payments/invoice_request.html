@@ -1,0 +1,1 @@
+{% extends 'payments/base.html' %}{% block content %}<h1>Create payment request</h1><p>{{ member }}</p><p>Review existing receipts first. This creates a one-time invoice; it does not charge a card.</p>{% if error %}<p role="alert">{{ error }}</p>{% endif %}<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Review payment request</button></form>{% endblock %}

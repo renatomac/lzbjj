@@ -89,6 +89,26 @@ class MembershipBillingTests(TestCase):
         self.local('1200.00', payment_date=date(2026, 1, 15))
         self.assertEqual(overdue_membership_balances(date(2026, 12, 31)), [])
 
+    def test_enrollment_never_prepays_dues_and_refunds_use_staff_allocation(self):
+        from payments.models import Invoice, PaymentAttempt, PaymentOperation
+        tx = self.gateway('150')
+        invoice = Invoice.objects.create(payer=self.user, member=self.member, description='Enrollment and dues',
+            period_start=self.member.membership_start_date, period_end=date(2026, 2, 14),
+            due_date=self.member.membership_start_date, amount=150, enrollment_amount=50)
+        attempt = PaymentAttempt.objects.create(invoice=invoice, environment='production', merchant='test',
+            state='settled', gateway_id=tx.transaction_id)
+        self.assertEqual(overdue_membership_balances(self.today)[0]['amount'], Decimal('200'))
+        refund = PaymentOperation.objects.create(attempt=attempt, actor=self.user, kind='refund', amount=40,
+            enrollment_refund_amount=40, state='completed', reason='Enrollment refund',
+            completed_at=timezone.make_aware(datetime.combine(self.today, time(12))))
+        self.assertEqual(overdue_membership_balances(self.today)[0]['amount'], Decimal('200'))
+        refund.enrollment_refund_amount = 10
+        refund.save()
+        self.assertEqual(overdue_membership_balances(self.today)[0]['amount'], Decimal('230'))
+        refund.state = 'submitted'
+        refund.save()
+        self.assertEqual(overdue_membership_balances(self.today)[0]['amount'], Decimal('200'))
+
     def test_failed_pending_refunded_unmatched_and_future_payments_do_not_clear(self):
         for status in ('failed', 'pending', 'refunded', 'voided'):
             self.gateway('500.00', status=status)

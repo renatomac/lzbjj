@@ -182,6 +182,10 @@ def index(request):
 
 # Create your views here.
 def login_view(request):
+    from django.utils.http import url_has_allowed_host_and_scheme
+    destination = request.POST.get("next", request.GET.get("next", ""))
+    if not url_has_allowed_host_and_scheme(destination, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        destination = ""
     if request.method == "POST":
 
         # Attempt to sign user in
@@ -198,13 +202,13 @@ def login_view(request):
                     "You must set a new password before continuing."
                 )
                 return HttpResponseRedirect(reverse("change_password"))
-            return HttpResponseRedirect(reverse("dashboard"))
+            return HttpResponseRedirect(destination or reverse("dashboard"))
         else:
             return render(request, "login/login.html", {
-                "message": "Invalid email and/or password."
+                "message": "Invalid email and/or password.", "next": destination
             })
     else:
-        return render(request, "login/login.html")
+        return render(request, "login/login.html", {"next": destination})
 
 
 def logout_view(request):
@@ -527,6 +531,8 @@ def addMember(request):
             geocode_member(member)
             contact_formset.instance = member
             contact_formset.save()
+            if request.POST.get('next_action') == 'payments':
+                return redirect('payments:member-billing', member_id=member.pk)
             return redirect("members")
     else:
         form = MemberForm()
@@ -717,11 +723,25 @@ def viewMember(request, member_id):
             'recorded_by': payment.recorded_by,
         })
 
+    from payments.models import PaymentOperation
+    for refund in PaymentOperation.objects.filter(
+        kind='refund', state='completed', attempt__environment='production',
+        attempt__invoice__member=instance, completed_at__gte=year_start_dt,
+        completed_at__lt=timezone.make_aware(datetime.combine(today + timedelta(days=1), datetime.min.time())),
+    ):
+        payments_ytd.append({
+            'date': timezone.localdate(refund.completed_at), 'amount': -refund.amount,
+            'is_split': False, 'method': 'authorize_net', 'status': 'refunded',
+            'source': 'Authorize.Net refund',
+        })
     payments_ytd.sort(key=lambda p: p['date'] or today, reverse=True)
     payments_ytd_total = sum((p['amount'] for p in payments_ytd
-        if p['status'].lower() in ('paid', 'completed', 'success', 'settled')), Decimal('0.00'))
+        if p['status'].lower() in ('paid', 'completed', 'success', 'settled')
+        or (p['source'] == 'Authorize.Net refund' and p['amount'] < 0)), Decimal('0.00'))
 
+    from payments.models import Invoice
     return render(request, "members/view.html", {
+        "invoices": Invoice.objects.filter(member=instance).select_related('attempt', 'payer').order_by('-created_at'),
         "member": instance,
         "age": calculateAge(instance.date_of_birth),
         "responsible": responsible,

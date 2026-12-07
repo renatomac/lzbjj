@@ -1,16 +1,18 @@
 from __future__ import annotations
 
-from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.decorators import authentication_classes
 from rest_framework.response import Response
 
 from crm.models import Member
-from .authorize_net import AuthorizeNetClient, get_member_payment_status
+from .authorize_net import get_member_payment_status
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
 def authorize_net_verify_transaction(request):
     """Verify an Authorize.Net transaction by id and return member payment status."""
     transaction_id = (request.data or {}).get('transaction_id')
@@ -19,39 +21,31 @@ def authorize_net_verify_transaction(request):
     if not transaction_id:
         return Response({'error': 'transaction_id is required'}, status=400)
 
-    member = Member.objects.filter(id=member_id).first() if member_id else None
-    client = AuthorizeNetClient()
-    result = client.get_transaction_details(str(transaction_id))
-
-    payload = {
-        'transaction_id': transaction_id,
-        'authorize_net': result,
-        'member': None,
-    }
-
-    if member:
-        payload['member'] = get_member_payment_status(member, transaction_id=transaction_id)
-
-    return Response(payload)
+    from payments.models import PaymentAttempt
+    from payments.views import visible_invoices
+    attempt = PaymentAttempt.objects.filter(gateway_id=str(transaction_id), invoice__in=visible_invoices(request.user)).first()
+    if not attempt:
+        return Response({'error': 'Payment not found'}, status=404)
+    return Response({'state': attempt.state, 'payment_verified': attempt.state == 'settled'})
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
 def authorize_net_member_status(request, member_id):
     """Return member membership and payment verification status for a member."""
     member = Member.objects.filter(id=member_id).first()
     if not member:
+        return Response({'error': 'Member not found'}, status=404)
+    if not request.user.is_active or (member.user_id != request.user.pk and not request.user.has_perm('payments.view_invoice')):
         return Response({'error': 'Member not found'}, status=404)
 
     return Response(get_member_payment_status(member))
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
 def authorize_net_capture_payment(request):
-    """Placeholder endpoint for future create-transaction integration."""
-    return Response({
-        'status': 'not_implemented',
-        'message': 'This endpoint will be used for future Authorize.Net capture/charge operations.',
-        'created_at': timezone.now().isoformat(),
-    }, status=501)
+    """Legacy direct-charge route is retired; card entry belongs at the gateway."""
+    return Response({'error': 'Use the invoice checkout at /payments/.'}, status=410)

@@ -77,6 +77,13 @@ def overdue_membership_balances(today=None):
         status='settled', match_status='matched',
         processed_at__gte=start_at, processed_at__lt=end_at,
     ).filter(Q(member_id__in=by_id) | Q(allocations__member_id__in=by_id)).distinct().prefetch_related('allocations')
+    from payments.models import PaymentAttempt
+    enrollment_by_transaction = {
+        row.gateway_id: (row.invoice.member_id, row.invoice.enrollment_amount)
+        for row in PaymentAttempt.objects.filter(environment='production', state='settled',
+            gateway_id__in=transactions.values('transaction_id'), invoice__enrollment_amount__gt=0
+        ).select_related('invoice')
+    }
     for tx in transactions:
         paid_on = timezone.localdate(tx.processed_at)
         allocations = list(tx.allocations.all())
@@ -88,6 +95,9 @@ def overdue_membership_balances(today=None):
         for member_id, amount in shares:
             member = by_id.get(member_id)
             if member and amount > ZERO and paid_on >= member.membership_start_date:
+                enrollment = enrollment_by_transaction.get(tx.transaction_id)
+                if enrollment and enrollment[0] == member_id:
+                    amount = max(ZERO, amount - enrollment[1])
                 credits[member_id] += amount
     payments = successful_local_payments().filter(
         Q(member_id__in=by_id) | Q(member__isnull=True, user_id__in=user_to_member),
@@ -98,8 +108,16 @@ def overdue_membership_balances(today=None):
             credits[member.pk] += payment.amount
 
     overdue = []
+    from payments.models import PaymentOperation
+    for refund in PaymentOperation.objects.filter(kind='refund', state='completed', attempt__environment='production',
+            attempt__invoice__member_id__in=by_id, completed_at__lt=end_at).select_related('attempt__invoice'):
+        member = by_id[refund.attempt.invoice.member_id]
+        if refund.attempt.invoice.period_start >= member.membership_start_date:
+            # Legacy unallocated refunds remain conservative until reviewed.
+            refunded_membership = refund.membership_refund_amount
+            credits[member.pk] -= refund.amount if refunded_membership is None else refunded_membership
     for member in members:
-        credit = credits[member.pk]
+        credit = max(ZERO, credits[member.pk])
         balance = ZERO
         oldest_due = None
         for due in membership_due_dates(member, member.membership_start_date, today - timedelta(days=1)):
@@ -122,6 +140,11 @@ def confirm_manual_payment(member, cleaned_data, actor):
     if member.membership_payment_method == Member.PaymentMethod.CREDIT_CARD:
         raise ValidationError('Select a manual membership payment method before confirming a manual payment.')
     with transaction.atomic():
+        member = Member.objects.select_for_update().get(pk=member.pk)
+        from payments.member_services import collection_active
+        from payments.models import Invoice
+        if collection_active(member) or Invoice.objects.filter(member=member, cancelled_at__isnull=True).exclude(attempt__state__in=['settled', 'voided', 'declined']).exists():
+            raise ValidationError('Review outstanding online invoices or autopay before recording another payment for this member.')
         payment, created = Payment.objects.get_or_create(
             confirmation_key=cleaned_data['confirmation_key'], defaults={
                 'member': member, 'amount': cleaned_data['amount'], 'payment_date': cleaned_data['payment_date'],
