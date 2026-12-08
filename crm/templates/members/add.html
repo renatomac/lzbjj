@@ -199,6 +199,7 @@
       <div class="member-editor-actions">
         <a class="btn btn-outline-secondary" href="{% url 'members' %}">Cancel</a>
         <button class="btn btn-primary" type="submit" id="saveMember"><i class="fa-solid fa-floppy-disk me-2" aria-hidden="true"></i>{% if member %}Save changes{% else %}Create member{% endif %}</button>
+        {% if not member %}<button class="btn btn-outline-primary" type="submit" name="next_action" value="payments">Create member &amp; configure payments</button>{% else %}<a class="btn btn-outline-primary" href="{% url 'payments:member-billing' member.pk %}">Membership &amp; payments</a>{% endif %}
       </div>
     </footer>
   </form>

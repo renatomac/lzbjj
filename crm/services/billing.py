@@ -86,6 +86,15 @@ def get_billing_summary(start_date: date | None = None, end_date: date | None = 
             payment_date__gte=start, payment_date__lte=end)
         result = [normalize_gateway_transaction(tx, today) for tx in gateway]
         result.extend(payment_entry(payment) for payment in local)
+        from payments.models import PaymentOperation
+        for refund in PaymentOperation.objects.filter(kind="refund", state="completed", attempt__environment="production",
+                completed_at__date__gte=start, completed_at__date__lte=end).select_related("attempt__invoice__member"):
+            member = refund.attempt.invoice.member
+            result.append({"id": str(refund.pk), "transaction_id": refund.gateway_id, "member_name": str(member),
+                "member": {"id": member.pk, "full_name": str(member)}, "amount": -float(refund.amount),
+                "payment_method": "authorize_net", "method": "authorize_net", "payment_date": timezone.localdate(refund.completed_at),
+                "settlement_date": timezone.localdate(refund.completed_at), "status": "Refunded", "status_raw": "refunded",
+                "source": "Authorize.Net refund", "cardholder_name": "", "is_split": False})
         return sorted(result, key=lambda entry: entry['payment_date'], reverse=True)
 
     history = entries(start_date, end_date)

@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Academy payments</title>
+<style>body{font:18px/1.6 system-ui,sans-serif;background:#f4f6f8;color:#182b40;margin:0}main{max-width:640px;margin:3rem auto;padding:2rem;background:white;border-radius:12px}button,a{touch-action:manipulation}button{padding:1rem;background:#154c79;color:white;border:0;border-radius:6px;font:inherit;cursor:pointer}a{color:#154c79}a:focus-visible,button:focus-visible{outline:3px solid #ad6300;outline-offset:4px}dt{font-weight:bold}dd{margin:0 0 1rem} @media(max-width:700px){main{margin:1rem;padding:1.25rem}}</style></head>
+<body><main><nav aria-label="Payment navigation" style="display:flex;flex-wrap:wrap;gap:1rem;margin-bottom:1rem">
+{% block back_link %}{% if user.is_authenticated %}<a href="{% url 'dashboard' %}">Back to system</a>{% endif %}{% endblock %}
+{% if user.is_authenticated %}<a href="{% url 'payments:invoices' %}">Billing history</a>{% endif %}
+</nav>{% block content %}{% endblock %}</main></body></html>

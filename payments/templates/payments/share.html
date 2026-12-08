@@ -1,0 +1,12 @@
+{% extends 'payments/base.html' %}{% load static %}
+{% block back_link %}{% if user.is_authenticated %}<a href="{% url 'viewMember' invoice.member_id %}?tab=payments">Back to member page</a>{% endif %}{% endblock %}
+{% block content %}
+<h1>Share payment request</h1><p>{{ invoice.member }} — ${{ invoice.amount }} USD</p>
+<p>Enrollment: ${{ invoice.enrollment_amount }} · Membership: ${{ invoice.membership_amount }}</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}{% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+{% if link %}<label for="payment-link">Payment invitation (expires in 3 days)</label><input id="payment-link" type="text" value="{{ link }}" readonly style="width:100%">
+<button type="button" id="copy-payment-link">Copy payment link</button><p id="copy-status" role="status"></p>
+<p>Share only with the intended member or parent. Anyone with this private link can review and pay this invoice without logging in. It does not grant CRM access.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="email"><p>Email to: {{ invoice.payer.email }}</p><button type="submit">Send payment email</button></form>
+<script src="{% static 'payments/share.js' %}" defer></script>{% endif %}
+{% endblock %}

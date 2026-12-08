@@ -1,0 +1,11 @@
+{% extends 'payments/base.html' %}{% block content %}<h1>Review payment request</h1>
+{% if error %}<div role="alert"><h2>Payment request was not created</h2><p>{{ error }}</p></div>{% endif %}
+<dl><dt>Student</dt><dd>{{ member }}</dd><dt>Payer</dt><dd>{{ payer.get_full_name|default:payer.email }}</dd>
+<dt>Description</dt><dd>{{ invoice.description }}</dd><dt>Period</dt><dd>{{ invoice.period_start }} – {{ invoice.period_end }}</dd>
+<dt>Due</dt><dd>{{ invoice.due_date }}</dd><dt>One-time enrollment</dt><dd>${{ invoice.enrollment_amount }}</dd>
+<dt>Membership</dt><dd>${{ invoice.membership_amount }}</dd><dt>Total outstanding</dt><dd>${{ invoice.amount }} USD</dd></dl>
+<p>This creates one payment request. Future monthly autopay excludes the enrollment fee and requires separate consent.</p>
+{% if error %}
+<p><a href="{% url 'payments:invoice-request' member.pk %}">Edit payment request</a> · <a href="{% url 'payments:member-billing' member.pk %}">Member billing settings</a></p>
+{% for existing in existing_invoices %}<p>Existing request: {{ existing.period_start }} – {{ existing.period_end }} · ${{ existing.amount }} · <a href="{% url 'payments:checkout' existing.pk %}">Review invoice</a> · <a href="{% url 'payments:share' existing.pk %}">Copy link / Email payer</a></p>{% endfor %}
+{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="review_token" value="{{ review_token }}"><button type="submit">Create ${{ invoice.amount }} payment request</button></form>{% endif %}{% endblock %}

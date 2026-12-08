@@ -532,6 +532,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                   <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userMenu">
                     <li><a class="dropdown-item" href="{% url 'change_password' %}"><i class="fas fa-key me-2" aria-hidden="true"></i>Change Password</a></li>
                     <li><hr class="dropdown-divider"></li>
+                    <li><a class="dropdown-item" href="{% url 'payments:invoices' %}">My invoices and payments</a></li>
                     <li><a class="dropdown-item" href="{% url 'logout' %}"><i class="fas fa-sign-out-alt me-2" aria-hidden="true"></i>Logout</a></li>
                   </ul>
                 </div>

@@ -145,6 +145,25 @@ def _processed_at(value):
 
 
 def upsert_transaction(tx: dict[str, Any]):
+    from payments.config import settings
+    from payments.services import apply_transaction
+    from payments.models import PaymentAttempt
+    from payments.models import RecurringAgreement
+    reference = tx.get("invoiceNumber") or (tx.get("order") or {}).get("invoiceNumber")
+    subscription_id = str((tx.get("subscription") or {}).get("id", tx.get("subscriptionId", "")))
+    if (PaymentAttempt.objects.filter(reference=reference, environment=settings.AUTHORIZE_ENVIRONMENT,
+                                    merchant=settings.AUTHORIZE_LOGIN_ID).exists() or (subscription_id and
+            RecurringAgreement.objects.filter(subscription_id=subscription_id, environment=settings.AUTHORIZE_ENVIRONMENT,
+                                              merchant=settings.AUTHORIZE_LOGIN_ID).exists())):
+        from .authorize_net import AuthorizeNetClient
+        tx = AuthorizeNetClient().transaction_details(tx["transId"])
+    attempt = apply_transaction(tx, settings.AUTHORIZE_ENVIRONMENT, settings.AUTHORIZE_LOGIN_ID)
+    if attempt:
+        # Known checkout identities must never fall through to name matching.
+        record = Transaction.objects.filter(transaction_id=str(tx.get("transId"))).first()
+        if record is None:
+            raise ValueError("Checkout transaction retained in scoped payment ledger")
+        return record, False
     transaction_id = str(_value(tx, "transId", "transaction_id", "id"))
     if not transaction_id:
         raise ValueError("Authorize.Net transaction has no transaction ID")

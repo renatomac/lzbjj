@@ -39,6 +39,14 @@ def transaction_dashboard_metrics(months=12):
         payment_date__gte=first_month, payment_date__lte=today).values_list('payment_date', 'amount'):
         key = (paid_on.year, paid_on.month)
         actual[key] = actual.get(key, 0) + amount
+    from payments.models import PaymentOperation
+    for completed_at, amount in PaymentOperation.objects.filter(
+        kind='refund', state='completed', attempt__environment='production',
+        completed_at__gte=trend_start, completed_at__lt=trend_end,
+    ).values_list('completed_at', 'amount'):
+        refunded_on = timezone.localdate(completed_at)
+        key = (refunded_on.year, refunded_on.month)
+        actual[key] = actual.get(key, 0) - amount
     last_day = today.replace(day=1) + relativedelta(months=1) - timedelta(days=1)
     expected = expected_membership_income(first_month, last_day)
     totals['monthly_revenue'] = []

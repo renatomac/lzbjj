@@ -1,0 +1,8 @@
+{% extends "payments/base.html" %}
+{% block back_link %}{% if user.is_authenticated %}<a href="{% url 'viewMember' invoice.member_id %}?tab=payments">Back to member page</a>{% endif %}{% endblock %}
+{% block content %}<h1>Review payment</h1>
+<p>One-time enrollment: ${{ invoice.enrollment_amount }} · Membership: ${{ invoice.membership_amount }}</p>
+<dl><dt>Payer</dt><dd>{{ invoice.payer.get_full_name|default:invoice.payer.email }}</dd><dt>Student</dt><dd>{{ invoice.member }}</dd><dt>Billing period</dt><dd>{{ invoice.period_start }} – {{ invoice.period_end }}</dd><dt>Description</dt><dd>{{ invoice.description }}</dd><dt>Invoice total</dt><dd>${{ invoice.amount }} USD</dd></dl>
+{% if invoice.cancelled_at %}<p>This invoice was cancelled.</p>{% elif invoice.attempt %}<p>A payment attempt already exists for this invoice.</p><a href="{% url 'payments:status' invoice.attempt.pk %}">Check payment status</a>
+{% elif enabled %}<p>You will enter your card details securely on Authorize.net. This is a one-time payment and does not enroll you in autopay.</p><form method="post">{% csrf_token %}<button type="submit">Pay ${{ invoice.amount }}</button></form>
+{% else %}<p>Online payments are currently unavailable. Please contact the academy.</p>{% endif %}{% endblock %}
