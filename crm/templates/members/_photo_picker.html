@@ -1,0 +1,26 @@
+<div class="member-photo-picker">
+  <button type="button" id="openPhotoPicker" class="member-photo-button" aria-label="Change member photo" aria-haspopup="dialog">
+    {% with photo_url=member.photo_url %}
+    <img id="memberPhotoPreview" {% if photo_url %}src="{{ photo_url }}"{% else %}hidden{% endif %} alt="Member photo">
+    <span id="memberPhotoAvatar" {% if photo_url %}hidden{% endif %}><i class="fa-solid fa-user" aria-hidden="true"></i></span>
+    {% endwith %}
+    <span class="member-photo-badge"><i class="fa-solid fa-camera" aria-hidden="true"></i></span>
+  </button>
+  <div><strong>Member photo</strong><p>Click the photo to upload or take a picture.</p><small>JPEG, PNG or WebP · Up to 5 MB · Still images up to 25 megapixels</small>
+    <p id="photoSaveStatus" role="status"></p>
+    {% if form.photo_upload.errors %}<div role="alert" class="text-danger">{{ form.photo_upload.errors }}</div>{% endif %}
+    {% if form.is_bound %}<small>If you selected a new photo, please select it again before saving.</small>{% endif %}
+  </div>
+</div>
+<dialog id="photoDialog" aria-labelledby="photoDialogTitle">
+  <div class="member-photo-dialog-head"><h2 id="photoDialogTitle">Update member photo</h2><button type="button" id="closePhotoDialog" class="btn btn-outline-secondary" aria-label="Close photo picker">Close</button></div>
+  <p>Choose a photo or use your camera. Your photo is saved when you save the profile.</p>
+  <div class="d-flex gap-2 flex-wrap">
+    <button type="button" id="choosePhoto" class="btn btn-primary">Select from device</button>
+    <button type="button" id="startPhotoCamera" class="btn btn-outline-primary">Take a picture</button>
+  </div>
+  <div class="member-photo-file">{{ form.photo_upload }}</div>
+  <p id="photoError" class="text-danger" role="alert" aria-live="assertive"></p>
+  <video id="photoCamera" autoplay playsinline muted hidden></video>
+  <button type="button" id="capturePhoto" class="btn btn-primary" hidden>Use this picture</button>
+</dialog>

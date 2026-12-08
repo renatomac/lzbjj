@@ -207,6 +207,7 @@ class Member(models.Model):
     current_belt_started_on = models.DateField(null=True, blank=True, help_text="Verified date the current belt was awarded; do not use enrollment date for transferred students.")
     ibjjf_rank_registered_on = models.DateField(null=True, blank=True, help_text="IBJJF registration date for the CURRENT belt. Clear/update when the belt changes.")
     photo = models.URLField(max_length=1000, null=True, blank=True)
+    profile_photo_key = models.CharField(max_length=255, blank=True, default='')
     face_image_s3_key = models.CharField(max_length=255, null=True, blank=True)
     rekognition_face_id = models.CharField(max_length=128, null=True, blank=True)
 
@@ -247,6 +248,14 @@ class Member(models.Model):
         Returns a fresh signed S3 URL if S3 key exists, otherwise returns stored photo URL.
         This ensures the photo always remains accessible even after signed URLs expire.
         """
+        if self.profile_photo_key:
+            try:
+                from .aws_utils import get_s3_client, get_bucket_name
+                return get_s3_client().generate_presigned_url(
+                    'get_object', Params={'Bucket': get_bucket_name(), 'Key': self.profile_photo_key},
+                    ExpiresIn=900)
+            except Exception:
+                return None
         if self.face_image_s3_key:
             try:
                 from .aws_utils import get_signed_s3_url

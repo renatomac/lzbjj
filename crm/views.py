@@ -522,11 +522,11 @@ def members(request):
 def addMember(request):
     """Create a member and their contacts using the same formset prefix as edit."""
     if request.method == "POST":
-        form = MemberForm(request.POST)
+        form = MemberForm(request.POST, request.FILES)
         contact_formset = ContactFormSet(request.POST, prefix="contacts")
         form_valid = form.is_valid()
         contacts_valid = contact_formset.is_valid()
-        if form_valid and contacts_valid:
+        if form_valid and contacts_valid and form.upload_photo():
             member = form.save()
             geocode_member(member)
             contact_formset.instance = member
@@ -553,11 +553,11 @@ def editMember(request, member_id):
     member = get_object_or_404(Member, pk=member_id)
     if request.method == "POST":
         old_address = (member.address, member.city, member.state, member.zip_code)
-        form = MemberForm(request.POST, instance=member)
+        form = MemberForm(request.POST, request.FILES, instance=member)
         contact_formset = ContactFormSet(request.POST, instance=member, prefix="contacts")
         form_valid = form.is_valid()
         contacts_valid = contact_formset.is_valid()
-        if form_valid and contacts_valid:
+        if form_valid and contacts_valid and form.upload_photo():
             member = form.save()
             new_address = (member.address, member.city, member.state, member.zip_code)
             if old_address != new_address or member.latitude is None or member.longitude is None:

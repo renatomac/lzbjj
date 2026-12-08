@@ -153,6 +153,31 @@ def member_type_allows_belt(member_type, rank, stripes):
 
 
 class MemberForm(forms.ModelForm):
+    photo_upload = forms.FileField(required=False, label='Member photo',
+        widget=forms.FileInput(attrs={'accept': 'image/jpeg,image/png,image/webp'}))
+
+    def clean_photo_upload(self):
+        upload = self.cleaned_data.get('photo_upload')
+        if upload:
+            from .services.member_photos import prepare_photo
+            return prepare_photo(upload)
+        return None
+
+    def upload_photo(self):
+        """Upload only once the member and contacts both pass validation."""
+        data = self.cleaned_data.get('photo_upload')
+        if data:
+            from .services.member_photos import store_photo, delete_replaced_photo
+            old_key = self.instance.profile_photo_key
+            try:
+                key = store_photo(data)
+            except Exception:
+                self.add_error('photo_upload', 'The photo could not be uploaded. Please select it again and retry. Your changes have not been saved.')
+                return False
+            self.instance.profile_photo_key = key
+            transaction.on_commit(lambda: delete_replaced_photo(old_key))
+        return True
+
     membership_payment_method = forms.ChoiceField(
         choices=Member.PaymentMethod.choices, required=False,
         widget=forms.Select(attrs={'class': 'form-select'}),
@@ -196,7 +221,7 @@ class MemberForm(forms.ModelForm):
             "gender",
             "date_of_birth",
             "belt_selection",
-            "photo",
+            "photo_upload",
             "current_belt_started_on",
             "membership_start_date",
             "membership_end_date",

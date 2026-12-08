@@ -5,6 +5,7 @@
 {% block header_title %}<i class="fa-solid fa-users me-2" aria-hidden="true"></i> Members{% endblock %}
 {% block extra_head %}
   <link rel="stylesheet" href="{% static 'crm/css/member_editor.css' %}">
+  <link rel="stylesheet" href="{% static 'crm/css/member_photo.css' %}">
 {% endblock %}
 
 {% block content %}
@@ -25,7 +26,7 @@
     </div>
   {% endif %}
 
-  <form method="post" novalidate="novalidate">
+  <form method="post" enctype="multipart/form-data" novalidate="novalidate">
     {% csrf_token %}
     {% for field in form.hidden_fields %}{{ field }}{% endfor %}
     {{ contact_formset.management_form }}
@@ -43,6 +44,7 @@
             </div>
           </div>
           <div class="member-editor-card-body">
+            {% include "members/_photo_picker.html" %}
             <div class="member-editor-fields">
               {% include "members/_editor_field.html" with field=form.first_name %}
               {% include "members/_editor_field.html" with field=form.last_name %}
@@ -51,7 +53,6 @@
               {% include "members/_editor_field.html" with field=form.email %}
               {% include "members/_editor_field.html" with field=form.phone %}
               {% include "members/_editor_field.html" with field=form.gender %}
-              {% include "members/_editor_field.html" with field=form.photo %}
             </div>
           </div>
         </section>
@@ -205,4 +206,5 @@
   </form>
 </div>
 <script src="{% static 'crm/js/member_editor.js' %}" defer></script>
+<script src="{% static 'crm/js/member_photo.js' %}" defer></script>
 {% endblock %}
