@@ -289,7 +289,7 @@
 </head>
 <body>
 
-    {% include 'timers/_checkmat_logo.html' with logo_class='receiver-logo' only %}
+    <img class="receiver-logo" src="{% url 'timers:logo' %}" alt="Checkmat" width="200" height="200">
 
     <!-- Atmosphere layers -->
     <div class="vignette"></div>

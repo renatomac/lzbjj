@@ -13,7 +13,7 @@ class MemberAccessMiddleware:
             return self.get_response(request)
 
         allowed_prefixes = ("/chat", "/timers", "/logout", "/static", "/media", "/change-password", "/payments/", "/api/payments/")
-        if request.path.startswith(allowed_prefixes):
+        if request.path == "/cast-receiver/" or request.path.startswith(allowed_prefixes):
             return self.get_response(request)
 
         return redirect("chat:chat_home")

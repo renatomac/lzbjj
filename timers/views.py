@@ -68,11 +68,28 @@ class TimerRunView(LoginRequiredMixin, DetailView):
         context['available_timers'] = Timer.objects.filter(user=self.request.user).order_by('name', 'pk')
         return context
 
-from django.http import JsonResponse
+from django.contrib.staticfiles import finders
+from django.http import FileResponse, JsonResponse
+from django.templatetags.static import static
 from django.contrib.auth.decorators import login_required
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_safe
 from django.utils import timezone
 import json
+
+
+@require_safe
+def timer_logo(request):
+    """Serve the fixed logo from the receiver origin, including for signed-out TVs."""
+    name = "crm/img/checkmat200x200.png"
+    path = finders.find(name)
+    if path:
+        try:
+            return FileResponse(open(path, "rb"), content_type="image/png")
+        except OSError:
+            pass
+    # Some deployments keep only collected static assets on a separate server.
+    return redirect(static(name))
+
 
 @require_GET
 @never_cache

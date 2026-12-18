@@ -87,26 +87,35 @@ class SyncTests(TestCase):
         self.assertContains(page, "crm/js/timer_sync.js?v=2", count=1)
         self.client.logout()
         receiver = self.client.get(reverse("cast_receiver"))
-        self.assertContains(receiver, 'class="receiver-logo" src="data:image/png;base64,iVBOR')
-        self.assertContains(receiver, 'data-fallback="/static/crm/img/checkmat200x200.png"')
+        self.assertContains(receiver, f'class="receiver-logo" src="{reverse("timers:logo")}"')
         self.assertIn("no-store", receiver.headers["Cache-Control"])
         self.assertContains(receiver, reverse("timers:clock"))
 
-    def test_receiver_can_use_collected_logo_without_local_image(self):
-        from .templatetags.timer_assets import checkmat_logo
+    def test_receiver_and_logo_work_for_members_and_signed_out_cast(self):
+        for signed_in in (True, False):
+            if not signed_in:
+                self.client.logout()
+            with self.subTest(signed_in=signed_in):
+                logo = reverse("timers:logo")
+                self.assertContains(self.client.get(reverse("cast_receiver")), f'src="{logo}"')
+                response = self.client.get(logo)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response["Content-Type"], "image/png")
+                png = b"".join(response.streaming_content)
+                self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+                self.assertIn(b"IEND", png[-12:])
 
-        checkmat_logo.cache_clear()
-        self.addCleanup(checkmat_logo.cache_clear)
+    def test_receiver_can_use_collected_logo_without_local_image(self):
         self.client.logout()
-        with patch("timers.templatetags.timer_assets.finders.find", return_value=None):
-            response = self.client.get(reverse("cast_receiver"))
-        self.assertContains(response, 'class="receiver-logo" src="/static/crm/img/checkmat200x200.png"')
+        with patch("timers.views.finders.find", return_value=None):
+            response = self.client.get(reverse("timers:logo"))
+        self.assertRedirects(response, "/static/crm/img/checkmat200x200.png", fetch_redirect_response=False)
 
     def test_tv_follows_existing_active_timer(self):
         self.user.is_staff = True
         self.user.save(update_fields=["is_staff"])
         response = self.client.get(reverse("tv_timer"))
-        self.assertContains(response, 'class="tv-logo" src="data:image/png;base64,iVBOR')
+        self.assertContains(response, f'class="tv-logo" src="{reverse("timers:logo")}"')
         self.assertContains(response, 'LZBJJ%20Logo%201%20White.png')
         self.assertContains(response, reverse("timers:active_state"))
         self.assertContains(response, "TimerSync.ticker")

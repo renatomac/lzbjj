@@ -317,7 +317,7 @@
 
     <header class="tv-header">
         <time class="wall-clock" id="wallClock" aria-label="Current local time">--:--:-- --</time>
-        {% include 'timers/_checkmat_logo.html' with logo_class='tv-logo' only %}
+        <img class="tv-logo" src="{% url 'timers:logo' %}" alt="Checkmat" width="200" height="200">
     </header>
 
     <div class="stage">

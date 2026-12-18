@@ -759,7 +759,7 @@
         <div id="timerPlayerLayout" class="timer-player-layout" style="display:grid; grid-template-columns:minmax(0,1fr) 340px; align-items:center; gap:20px; padding:16px; min-height:0;" data-layout-version="spotify-side-v2">
         <!-- Core Display Stage -->
         <div class="timer-core-section">
-            {% include 'timers/_checkmat_logo.html' with logo_class='timer-checkmat-logo' only %}
+            <img class="timer-checkmat-logo" src="{% url 'timers:logo' %}" alt="Checkmat" width="200" height="200">
 
             <!-- Live Wall Clock -->
             <div id="wallClock" class="wall-clock" title="Current time">

@@ -2,6 +2,7 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path('checkmat.png', views.timer_logo, name='logo'),
     path('clock/', views.timer_clock, name='clock'),
     path('', views.TimerListView.as_view(), name='list'),
     path('create/', views.TimerCreateView.as_view(), name='create'),
