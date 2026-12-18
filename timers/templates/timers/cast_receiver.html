@@ -1,4 +1,4 @@
-{% load static timer_assets %}
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -328,7 +328,7 @@
 </head>
 <body>
 
-    <img class="receiver-logo" src="{% checkmat_logo %}" alt="Checkmat" width="200" height="200">
+    {% include 'timers/_checkmat_logo.html' with logo_class='receiver-logo' only %}
 
     <!-- Atmosphere layers -->
     <div class="vignette"></div>

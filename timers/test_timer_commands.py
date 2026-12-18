@@ -88,12 +88,25 @@ class SyncTests(TestCase):
         self.client.logout()
         receiver = self.client.get(reverse("cast_receiver"))
         self.assertContains(receiver, 'class="receiver-logo" src="data:image/png;base64,iVBOR')
+        self.assertContains(receiver, 'data-fallback="/static/crm/img/checkmat200x200.png"')
         self.assertIn("no-store", receiver.headers["Cache-Control"])
         self.assertContains(receiver, reverse("timers:clock"))
+
+    def test_receiver_can_use_collected_logo_without_local_image(self):
+        from .templatetags.timer_assets import checkmat_logo
+
+        checkmat_logo.cache_clear()
+        self.addCleanup(checkmat_logo.cache_clear)
+        self.client.logout()
+        with patch("timers.templatetags.timer_assets.finders.find", return_value=None):
+            response = self.client.get(reverse("cast_receiver"))
+        self.assertContains(response, 'class="receiver-logo" src="/static/crm/img/checkmat200x200.png"')
 
     def test_tv_follows_existing_active_timer(self):
         self.user.is_staff = True
         self.user.save(update_fields=["is_staff"])
         response = self.client.get(reverse("tv_timer"))
+        self.assertContains(response, 'class="tv-logo" src="data:image/png;base64,iVBOR')
+        self.assertContains(response, 'LZBJJ%20Logo%201%20White.png')
         self.assertContains(response, reverse("timers:active_state"))
         self.assertContains(response, "TimerSync.ticker")

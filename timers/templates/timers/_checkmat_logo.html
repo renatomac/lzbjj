@@ -1,0 +1,4 @@
+{% load static timer_assets %}
+<img class="{{ logo_class }}" src="{% checkmat_logo %}" alt="Checkmat" width="200" height="200"
+     data-fallback="{% static 'crm/img/checkmat200x200.png' %}"
+     onerror="if (this.src.startsWith('data:')) this.src = this.dataset.fallback; else this.hidden = true;">

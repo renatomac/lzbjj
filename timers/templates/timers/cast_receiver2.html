@@ -289,7 +289,7 @@
 </head>
 <body>
 
-    <img class="receiver-logo" src="{% static 'crm/img/checkmat200x200.png' %}" alt="Checkmat">
+    {% include 'timers/_checkmat_logo.html' with logo_class='receiver-logo' only %}
 
     <!-- Atmosphere layers -->
     <div class="vignette"></div>

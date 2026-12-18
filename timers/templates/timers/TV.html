@@ -302,7 +302,7 @@
 </head>
 <body>
     <div class="bg-logo">
-        <img src="{% static 'crm/img/LZBJJ_White.png' %}" alt="" onerror="this.style.display='none'">
+        <img src="{% static 'crm/img/LZBJJ Logo 1 White.png' %}" alt="" onerror="this.style.display='none'">
     </div>
 
     <div class="vignette"></div>
@@ -317,7 +317,7 @@
 
     <header class="tv-header">
         <time class="wall-clock" id="wallClock" aria-label="Current local time">--:--:-- --</time>
-        <img class="tv-logo" src="{% static 'crm/img/checkmat200x200.png' %}" alt="Checkmat">
+        {% include 'timers/_checkmat_logo.html' with logo_class='tv-logo' only %}
     </header>
 
     <div class="stage">
