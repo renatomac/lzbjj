@@ -16,6 +16,7 @@ API_BASE_URL = "https://api.spotify.com/v1"
 # Scopes needed to read the user's playlists, stream locally, and control playback.
 SCOPES = " ".join([
     "streaming",
+    "user-read-email",
     "user-read-private",
     "playlist-read-private",
     "playlist-read-collaborative",

@@ -1916,7 +1916,10 @@
                     showSpotifyError('Tap Play here to allow audio in this browser.');
                 });
                 player.connect().then(ok => {
-                    if (!ok && !errorText.textContent) showSpotifyError('Could not connect the local Spotify player. Reload to retry.');
+                    if (!ok && !errorText.textContent) {
+                        reconnect.classList.remove('d-none');
+                        showSpotifyError('Could not connect the local Spotify player.');
+                    }
                 }).catch(() => showSpotifyError('Could not connect the local Spotify player. Reload to retry.'));
             };
             const script = document.createElement('script');
@@ -1979,7 +1982,7 @@
             btnRepeat.setAttribute('aria-pressed', String(repeat !== 'off'));
             btnRepeat.title = btnRepeat.ariaLabel = `Repeat ${repeat === 'context' ? 'playlist' : repeat === 'track' ? 'song' : 'off'}`;
             document.getElementById('spotifyRepeatOne').classList.toggle('d-none', repeat !== 'track');
-            trackInfo.textContent = playback.track_name ? `${playback.track_name} — ${playback.artists}` : (localId ? 'Playing on this device' : 'Connecting to Spotify…');
+            trackInfo.textContent = playback.track_name ? `${playback.track_name} — ${playback.artists}` : (localId ? 'Playback on this device' : 'Connecting to Spotify…');
             const disallows = playback.disallows || {};
             const restrictions = [playing ? 'pausing' : 'resuming', 'skipping_next', 'skipping_prev', 'toggling_shuffle', ['toggling_repeat_context', 'toggling_repeat_track']];
             buttons.forEach((button, index) => {
