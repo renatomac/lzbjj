@@ -490,12 +490,6 @@
         gap: 10px;
         align-items: center;
     }
-    .spotify-device-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        width: 100%;
-    }
     .spotify-select {
         flex: 1;
         min-width: 160px;
@@ -519,11 +513,6 @@
         justify-content: center;
         cursor: pointer;
         transition: all 0.2s ease;
-    }
-    .spotify-refresh-btn {
-        flex: 0 0 38px;
-        width: 38px;
-        height: 38px;
     }
     .spotify-icon-btn:hover { background: rgba(29, 185, 84, 0.25); color: #1db954; border-color: #1db954; }
     .spotify-icon-btn.play {
@@ -736,6 +725,7 @@
             </div>
 
             <div class="toolbar-tools">
+                <button type="button" id="syncBadge" class="tool-btn" aria-controls="syncDetails" aria-expanded="false">SYNC</button>
                 <!-- Screen Wake Lock Status Indicator -->
                 <button type="button" id="wakeLockBadge" class="wakelock-badge" aria-pressed="false" title="Tap to toggle screen wake lock (keeps device screen on)">
                     <span class="wakelock-dot"></span>
@@ -758,6 +748,14 @@
             </div>
         </div>
 
+        <div id="syncDetails" hidden style="text-align:center;color:#cfe9ed;font:14px monospace;padding:6px">
+            <div id="syncMetrics"></div>
+            <label for="castAdvance">Cast timing</label>
+            <input type="range" min="-250" max="250" step="10" value="0" id="castAdvance" style="vertical-align:middle">
+            <output for="castAdvance" id="castMs">0 ms</output>
+            <button type="button" class="tool-btn" id="castZero">Reset timing</button>
+            <div>TV late? Move right (+). TV early? Move left (−).</div>
+        </div>
         <div id="timerPlayerLayout" class="timer-player-layout" style="display:grid; grid-template-columns:minmax(0,1fr) 340px; align-items:center; gap:20px; padding:16px; min-height:0;" data-layout-version="spotify-side-v2">
         <!-- Core Display Stage -->
         <div class="timer-core-section">
@@ -839,14 +837,8 @@
                         <select id="spotifyPlaylistSelect" class="spotify-select" style="width:100%; min-width:0; display:block;" aria-label="Playlist">
                             <option value="">Loading playlists&hellip;</option>
                         </select>
-                        <div class="spotify-device-row">
-                            <select id="spotifyDeviceSelect" class="spotify-select" style="width:100%; min-width:0; display:block;" aria-label="Playback device">
-                                <option value="">Loading devices&hellip;</option>
-                            </select>
-                            <button type="button" id="btnSpotifyRefreshDevices" class="spotify-icon-btn spotify-refresh-btn" title="Refresh Spotify devices" aria-label="Refresh Spotify devices"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
-                        </div>
                     </div>
-                    <p class="spotify-status-text mt-2 mb-0">Missing your phone or tablet? Open Spotify there with the connected account, play a song on that device, then refresh.</p>
+                    <a id="spotifyReconnect" class="spotify-connect-btn d-none" href="{% url 'timers:spotify_connect' %}?next={{ request.path }}">Reconnect Spotify</a>
                     <p id="spotifyTrackInfo" class="spotify-status-text text-center mt-3 mb-2" aria-live="polite"></p>
                     <div class="spotify-controls-row justify-content-center mt-2">
                         <button type="button" id="btnSpotifyShuffle" class="spotify-icon-btn" title="Shuffle" aria-label="Shuffle" aria-pressed="false"><i class="fas fa-random"></i></button>
@@ -917,8 +909,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<!-- Google Cast SDK -->
-<script type="text/javascript" src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+<script defer type="text/javascript" src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
 
 <!-- Google Cast Logic -->
 <script>
@@ -926,85 +917,7 @@
     const CUSTOM_NAMESPACE = 'urn:x-cast:com.yourdomain.timer';
     
     let castSession = null;
-    window.timerSkewOffset = 0;
-
-    function parseDate(dateStr) {
-        if (!dateStr) return null;
-        const normalized = dateStr.replace(/\.(\d{1,3})\d*/, '.$1');
-        const d = new Date(normalized);
-        if (isNaN(d.getTime())) {
-            return new Date(dateStr.split('.')[0]);
-        }
-        return d;
-    }
-
-    function getTimerStateAt(state, targetTime) {
-        if (state.status !== 'RUNNING' || !state.last_started_at) {
-            return {
-                status: state.status,
-                current_state: state.current_state,
-                current_round: state.current_round,
-                time_remaining: state.time_remaining
-            };
-        }
-        
-        const lastStarted = parseDate(state.last_started_at);
-        if (!lastStarted || isNaN(lastStarted.getTime())) {
-            return {
-                status: state.status,
-                current_state: state.current_state,
-                current_round: state.current_round,
-                time_remaining: state.time_remaining
-            };
-        }
-        
-        let elapsed = Math.floor((targetTime - lastStarted) / 1000);
-        if (elapsed <= 0) {
-            return {
-                status: state.status,
-                current_state: state.current_state,
-                current_round: state.current_round,
-                time_remaining: state.time_remaining
-            };
-        }
-        
-        let status = state.status;
-        let current_state = state.current_state;
-        let current_round = state.current_round;
-        let time_remaining = state.time_remaining;
-        
-        while (elapsed > 0) {
-            if (elapsed < time_remaining) {
-                time_remaining -= elapsed;
-                elapsed = 0;
-            } else {
-                elapsed -= time_remaining;
-                if (current_state === 'WORK') {
-                    if (current_round < state.rounds) {
-                        current_state = 'REST';
-                        time_remaining = state.interval;
-                    } else {
-                        status = 'DONE';
-                        current_state = 'WORK';
-                        time_remaining = 0;
-                        elapsed = 0;
-                    }
-                } else { // REST
-                    current_state = 'WORK';
-                    current_round += 1;
-                    time_remaining = state.duration;
-                }
-            }
-        }
-        
-        return {
-            status,
-            current_state,
-            current_round,
-            time_remaining
-        };
-    }
-    
+    let castAdvanceMs = 0;
     window.__onGCastApiAvailable = function(isAvailable) {
         if (isAvailable) {
             initializeCastApi();
@@ -1024,7 +937,6 @@
                 if (event.sessionState === cast.framework.SessionState.SESSION_STARTED ||
                     event.sessionState === cast.framework.SessionState.SESSION_RESUMED) {
                     castSession = context.getCurrentSession();
-                    attachCastClockListener();
                     sendTimerUpdate();
                 } else if (event.sessionState === cast.framework.SessionState.SESSION_ENDED) {
                     castSession = null;
@@ -1034,63 +946,37 @@
 
         castSession = context.getCurrentSession();
         if (castSession) {
-            attachCastClockListener();
             sendTimerUpdate();
         }
     }
     
-    let clockListenerSession = null;
-    function attachCastClockListener() {
-        if (!castSession || clockListenerSession === castSession) return;
-        clockListenerSession = castSession;
-        castSession.addMessageListener(CUSTOM_NAMESPACE, (namespace, message) => {
-            const received = Date.now() + (window.timerSkewOffset || 0);
-            let data;
-            try { data = typeof message === 'string' ? JSON.parse(message) : message; }
-            catch (error) { return; }
-            if (data.type !== 'clock-request' || !Number.isFinite(data.sent)) return;
-            castSession.sendMessage(CUSTOM_NAMESPACE, {
-                type: 'clock-response', sent: data.sent, received,
-                serverSent: Date.now() + (window.timerSkewOffset || 0)
-            }).catch(error => console.error('Cast clock response failed:', error));
-        });
-    }
-
-    function sendTimerUpdate() {
+    let castBusy = false;
+    let castPending = false;
+    let castStatus = 'OFF';
+    async function sendTimerUpdate() {
         if (!castSession || !window.localTimerState) return;
-        
-        const current = getTimerStateAt(window.localTimerState, new Date(Date.now() + (window.timerSkewOffset || 0)));
-        
-        let displayTime = current.time_remaining;
-        if (window.localTimerState.direction === 'UP' && current.current_state === 'WORK') {
-            displayTime = window.localTimerState.duration - current.time_remaining;
+        if (castBusy) { castPending = true; return; }
+        castBusy = true;
+        try {
+            const {id, revision, status, current_state, current_round, time_remaining,
+                   last_started_at, duration, interval, rounds, direction} = window.localTimerState;
+            await castSession.sendMessage(CUSTOM_NAMESPACE, {
+                id, revision, status, current_state, current_round, time_remaining,
+                last_started_at, duration, interval, rounds, direction, castAdvanceMs, server_time: TimerSync.clock.now()
+            });
+            castStatus = 'SENT';
+        } catch {
+            castStatus = 'RETRYING';
+        } finally {
+            castBusy = false;
+            if (castPending) {
+                castPending = false;
+                sendTimerUpdate();
+            }
         }
-        
-        const m = Math.floor(displayTime / 60);
-        const s = displayTime % 60;
-        const timeStr = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-        const isWarning = current.current_state === 'WORK' && displayTime < 10;
-        
-        let labelText = '';
-        if (current.status === 'READY') {
-            labelText = 'READY';
-        } else if (current.status === 'DONE') {
-            labelText = 'DONE';
-        } else {
-            labelText = `${current.current_state} - Round ${current.current_round}/${window.localTimerState.rounds}`;
-        }
-        
-        const payload = Object.assign({}, window.localTimerState, {
-            time: timeStr,
-            label: labelText,
-            warning: isWarning,
-            server_time: Date.now() + (window.timerSkewOffset || 0)
-        });
-        
-        castSession.sendMessage(CUSTOM_NAMESPACE, payload)
-            .then(() => console.log('Timer state synced with TV'))
-            .catch(err => console.error('Send state failed:', err));
     }
+    // Re-send a snapshot for recovery, independently of the local render loop.
+    setInterval(sendTimerUpdate, 5000);
 </script>
 
 {{ timer.to_dict|json_script:"timer-state-data" }}
@@ -1120,7 +1006,7 @@
         // State variables
         let localTimerState = JSON.parse(document.getElementById('timer-state-data').textContent);
         window.localTimerState = localTimerState;
-        let timerInterval = null;
+        const refreshDigits = TimerSync.ticker(() => localTimerState, tick);
         window.lastRenderedState = null;
         function readPreference(key, fallback) {
             try { const value = localStorage.getItem('lzbjj.timer.' + key); return value === null ? fallback : JSON.parse(value); } catch (_) { return fallback; }
@@ -1543,41 +1429,45 @@
                 if (localTimerState.status === 'DONE') sendAction('complete');
             }, 1500);
         }
+        let firstSnapshot = true;
         function updateLocalTimerState(timer) {
+            if (timer.revision < localTimerState.revision) return;
+            const changed = timer.revision !== localTimerState.revision;
+            TimerSync.clock.seed(timer.server_time);
             if (completionReset !== null && timer.status !== 'DONE') {
                 clearTimeout(completionReset);
                 completionReset = null;
             }
             localTimerState = timer;
             window.localTimerState = timer;
-            if (timerInterval) {
-                clearInterval(timerInterval);
-                timerInterval = null;
-            }
-            
-            if (timer.status === 'RUNNING') {
-                timerInterval = setInterval(tick, 100);
-            }
             // Screen stays awake regardless of timer status unless the user manually disables it
             if (!wakeLockUserDisabled) {
                 acquireWakeLock();
             }
-            renderLocalState();
+            refreshDigits();
+            if (changed) checkActiveTimer();
+            if (changed || firstSnapshot) {
+                firstSnapshot = false;
+                sendTimerUpdate();
+            }
             if (timer.status === 'DONE') scheduleCompletionReset();
         }
 
-        function tick() {
-            if (!localTimerState || localTimerState.status !== 'RUNNING') return;
-            
-            const current = getTimerStateAt(localTimerState, new Date(Date.now() + (window.timerSkewOffset || 0)));
+        function tick(current) {
+            if (localTimerState.status !== 'RUNNING') {
+                if (current.status === 'DONE' && window.lastRenderedState?.status === 'RUNNING') playBeep('end');
+                renderLocalStateWithValues(current);
+                return;
+            }
             const prevRendered = window.lastRenderedState;
             
-            if (prevRendered) {
-                if (prevRendered.status === 'RUNNING' && current.status === 'DONE') {
+            if (prevRendered && Object.keys(current).every(key => current[key] === prevRendered[key])) return;
+            if (prevRendered && prevRendered.status === 'RUNNING') {
+                if (current.status === 'DONE') {
                     playBeep('end');
                 } else if (prevRendered.current_state === 'WORK' && current.current_state === 'REST') {
                     playBeep('rest');
-                } else if (prevRendered.current_state === 'REST' && current.current_state === 'WORK') {
+                } else if (prevRendered.current_round !== current.current_round && current.current_state === 'WORK') {
                     playBeep('work');
                 } else if (current.status === 'RUNNING') {
                     const tr = current.time_remaining;
@@ -1588,19 +1478,11 @@
             }
             
             if (current.status === 'DONE') {
-                clearInterval(timerInterval);
-                timerInterval = null;
                 localTimerState.status = 'DONE';
                 scheduleCompletionReset();
                 localTimerState.time_remaining = 0;
             }
             
-            renderLocalStateWithValues(current);
-        }
-
-        function renderLocalState() {
-            if (!localTimerState) return;
-            const current = getTimerStateAt(localTimerState, new Date(Date.now() + (window.timerSkewOffset || 0)));
             renderLocalStateWithValues(current);
         }
 
@@ -1708,27 +1590,10 @@
                 if (btnPause) btnPause.classList.add('d-none');
             }
             
-            if (typeof sendTimerUpdate === 'function') {
-                sendTimerUpdate();
-            }
         }
 
         let actionPending = false;
-        let syncRevision = 0;
-        let stateRequest = false;
-        async function refreshTimerState() {
-            if (stateRequest || actionPending) return;
-            stateRequest = true;
-            const revision = syncRevision;
-            try {
-                const { res, data } = await window.timerClockFetch(`/timers/${localTimerState.id}/state/`);
-                if (res.ok && revision === syncRevision && !actionPending) updateLocalTimerState(data);
-            } catch (error) {
-                console.error('Timer synchronization failed:', error);
-            } finally { stateRequest = false; }
-        }
-        setInterval(() => { if (!document.hidden) refreshTimerState(); }, 15000);
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshTimerState(); });
+        let refreshAfterAction = false;
         function confirmTimerAction(message) {
             const dialog = document.getElementById('timerConfirmation');
             document.getElementById('timerConfirmationMessage').textContent = message;
@@ -1744,37 +1609,48 @@
                 return;
             }
             actionPending = true;
+            const expectedRevision = localTimerState.revision;
+
             const actionError = document.getElementById('timerActionError');
             actionError.hidden = true;
             if (actionName === 'start' && readPreference('coaching', false) && !isFullscreenActive()) enterFullscreen();
             initAudio();
             const token = getCsrfToken();
             try {
-                syncRevision++;
-                const { res, data } = await window.timerClockFetch(`/timers/${localTimerState.id}/action/`, {
-                    method: 'POST',
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), 10000);
+                const res = await fetch(`/timers/${localTimerState.id}/action/`, {
+                    method: 'POST', signal: controller.signal,
                     headers: {
                         'Content-Type': 'application/json',
                         'X-CSRFToken': token,
                         'X-Requested-With': 'XMLHttpRequest'
                     },
-                    body: JSON.stringify({ action: actionName, ...confirmation })
-                });
+                    body: JSON.stringify({ action: actionName, revision: expectedRevision, ...confirmation })
+                }).finally(() => clearTimeout(timeout));
                 
+                const data = await res.json();
                 if (res.status === 409 && data.confirmation_required) {
                     if (await confirmTimerAction(data.message)) {
                         actionPending = false;
-                        return await sendAction(actionName, data.confirmation);
+                        return await sendAction(actionName, {...data.confirmation, revision: expectedRevision});
                     }
                     return;
                 }
                 if (!res.ok) throw new Error(data.error || `Timer action failed (${res.status})`);
                 updateLocalTimerState(data);
             } catch (e) {
-                actionError.textContent = 'Could not update timer. Please try again.';
+                refreshAfterAction = true;
+                actionError.textContent = 'Update not confirmed. Check the current timer before trying again.';
                 actionError.hidden = false;
                 console.error(`Error sending action ${actionName}:`, e);
-            } finally { actionPending = false; }
+            } finally {
+                actionPending = false;
+                if (refreshAfterAction) {
+                    refreshAfterAction = false;
+                    refreshTimerState();
+                }
+            }
         }
 
         // =========================================================================
@@ -1807,22 +1683,53 @@
             }
         });
 
-        // Ably Real-time Sync
-        if (window.__ablyInstance) {
-            const ably = window.__ablyInstance;
-            ably.connection.on('connected', refreshTimerState);
-            const channel = ably.channels.get("user-{{ request.user.id }}-timer");
-            channel.subscribe('update', (msg) => {
-                const timer = msg.data;
-                if (timer.id === localTimerState.id) {
-                    refreshTimerState();
-                }
-            });
+        TimerSync.startClock("{% url 'timers:clock' %}");
+        let connection = 'CONNECTING';
+        const badge = document.getElementById('syncBadge');
+        const details = document.getElementById('syncDetails');
+        const advance = document.getElementById('castAdvance');
+        const castMs = document.getElementById('castMs');
+        function previewAdvance() {
+            const value = advance.valueAsNumber;
+            castMs.value = (value > 0 ? '+' : '') + value + ' ms';
         }
-
-        // Initial setup
+        function applyAdvance() {
+            castAdvanceMs = TimerSync.castAdvance(advance.valueAsNumber);
+            savePreference('castAdvanceMs', castAdvanceMs);
+            previewAdvance();
+            sendTimerUpdate();
+        }
+        castAdvanceMs = TimerSync.castAdvance(readPreference('castAdvanceMs', 0));
+        advance.value = castAdvanceMs;
+        previewAdvance();
+        advance.addEventListener('input', previewAdvance);
+        advance.addEventListener('change', applyAdvance);
+        document.getElementById('castZero').addEventListener('click', () => {
+            advance.value = 0;
+            applyAdvance();
+        });
+        function showSync() {
+            badge.textContent = connection === 'RETRYING' ? connection : TimerSync.clock.quality();
+            document.getElementById('syncMetrics').textContent = connection + ' · ' + TimerSync.clock.diagnostics() +
+                ' · REV ' + localTimerState.revision + ' · CAST ' + (castSession ? castStatus : 'OFF');
+        }
+        badge.addEventListener('click', () => {
+            details.hidden = !details.hidden;
+            badge.setAttribute('aria-expanded', String(!details.hidden));
+            showSync();
+        });
+        showSync();
+        setInterval(showSync, 1000);
         updateLocalTimerState(localTimerState);
-        refreshTimerState();
+        const refreshTimerState = TimerSync.watch({
+            id: {{ timer.pk }}, url: "{% url 'timers:state' timer.pk %}",
+            sharedClient: window.__ablyInstance, channelName: "user-{{ request.user.pk }}-timer",
+            update(state) {
+                if (actionPending && state.revision <= localTimerState.revision) refreshAfterAction = true;
+                else updateLocalTimerState(state);
+            },
+            status(value) { connection = value; showSync(); }
+        });
 
         // Restore the saved coaching layout after selecting another timer.
         // Native fullscreen may require a gesture; enterFullscreen has a CSS fallback.
@@ -1896,7 +1803,6 @@
         const disconnectedState = document.getElementById('spotifyDisconnectedState');
         const connectedState = document.getElementById('spotifyConnectedState');
         const playlistSelect = document.getElementById('spotifyPlaylistSelect');
-        const deviceSelect = document.getElementById('spotifyDeviceSelect');
         const btnPlay = document.getElementById('btnSpotifyPlay');
         const btnShuffle = document.getElementById('btnSpotifyShuffle');
         const btnRepeat = document.getElementById('btnSpotifyRepeat');
@@ -1953,43 +1859,78 @@
             }
         }
 
-        let refreshingDevices = false;
-        const refreshDevicesButton = document.getElementById('btnSpotifyRefreshDevices');
-        async function loadSpotifyDevices(selectedId) {
-            if (refreshingDevices) return;
-            refreshingDevices = true;
-            refreshDevicesButton.disabled = true;
-            const preferredId = selectedId || deviceSelect.value;
-            try {
-                const res = await fetch('{% url "timers:spotify_devices" %}', { cache: 'no-store' });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'Failed to load devices');
-                const devices = data.devices || [];
-                deviceSelect.innerHTML = '';
-                if (!devices.length) {
-                    deviceSelect.innerHTML = '<option value="">No devices — open Spotify, then refresh</option>';
-                    return;
-                }
-                const selectable = devices.filter(dev => dev.id && !dev.is_restricted);
-                const chosen = selectable.find(dev => dev.id === preferredId) ||
-                               selectable.find(dev => dev.is_active) || selectable[0];
-                devices.forEach(dev => {
-                    const opt = document.createElement('option');
-                    opt.value = dev.id || '';
-                    opt.disabled = !dev.id || !!dev.is_restricted;
-                    opt.textContent = `${dev.name} (${dev.type})${dev.is_active ? ' — active' : ''}${opt.disabled ? ' — unavailable for control' : ''}`;
-                    opt.selected = !!chosen && dev.id === chosen.id;
-                    deviceSelect.appendChild(opt);
-                });
-                if (!chosen) deviceSelect.value = '';
-            } catch (e) {
-                showSpotifyError(e.message);
-            } finally {
-                refreshingDevices = false;
-                refreshDevicesButton.disabled = false;
+        let player = null;
+        let localId = null;
+        let playlistsReady = false;
+        const reconnect = document.getElementById('spotifyReconnect');
+
+        function setLocalDevice(id) {
+            if (localId === id) return;
+            localId = id;
+            commandRevision++;
+            roundVolume = null;
+            playback = { active: false, is_playing: false, progress_ms: 0, duration_ms: 0 };
+            renderPlayback();
+            if (id) {
+                clearSpotifyError();
+                reconnect.classList.add('d-none');
+                flushTimerPlayback();
+                refreshPlayback();
             }
         }
-        refreshDevicesButton.addEventListener('click', () => { clearSpotifyError(); loadSpotifyDevices(); });
+
+        async function getPlayerToken(callback) {
+            try {
+                const response = await fetch('{% url "timers:spotify_player_token" %}', {
+                    method: 'POST', cache: 'no-store',
+                    headers: { 'X-CSRFToken': getCsrfTokenForSpotify() }
+                });
+                if (!response.ok) throw new Error();
+                callback((await response.json()).access_token);
+            } catch {
+                setLocalDevice(null);
+                reconnect.classList.remove('d-none');
+                showSpotifyError('Reconnect Spotify to enable playback on this device.');
+            }
+        }
+
+        function startLocalPlayer() {
+            window.onSpotifyWebPlaybackSDKReady = () => {
+                player = new Spotify.Player({
+                    name: 'LZBJJ Timer', getOAuthToken: getPlayerToken, volume: 0.5
+                });
+                player.addListener('ready', ({ device_id }) => setLocalDevice(device_id));
+                player.addListener('not_ready', ({ device_id }) => {
+                    if (device_id === localId) setLocalDevice(null);
+                });
+                player.addListener('authentication_error', () => {
+                    setLocalDevice(null);
+                    reconnect.classList.remove('d-none');
+                    showSpotifyError('Reconnect Spotify to authorize playback on this device.');
+                });
+                player.addListener('account_error', () => showSpotifyError('Spotify Premium is required.'));
+                player.addListener('initialization_error', () => showSpotifyError('This browser cannot play protected Spotify audio.'));
+                player.addListener('playback_error', ({ message }) => showSpotifyError(message));
+                player.addListener('autoplay_failed', () => {
+                    playback.is_playing = false;
+                    showSpotifyError('Tap Play here to allow audio in this browser.');
+                });
+                player.connect().then(ok => {
+                    if (!ok && !errorText.textContent) showSpotifyError('Could not connect the local Spotify player. Reload to retry.');
+                }).catch(() => showSpotifyError('Could not connect the local Spotify player. Reload to retry.'));
+            };
+            const script = document.createElement('script');
+            script.src = 'https://sdk.scdn.co/spotify-player.js';
+            script.onerror = () => showSpotifyError('Could not load the Spotify player. Reload to retry.');
+            document.head.appendChild(script);
+        }
+
+        // Unlock audio during the gesture, before the timer command returns.
+        function activateAudio() {
+            player?.activateElement().catch(() => showSpotifyError('Tap Play here to enable audio.'));
+        }
+        document.getElementById('btnStart').addEventListener('click', activateAudio);
+        btnPlay.addEventListener('click', activateAudio);
 
         let playback = { active: false, is_playing: false, progress_ms: 0, duration_ms: 0 };
         let sampledAt = performance.now();
@@ -2002,10 +1943,10 @@
         let settleUntil = 0;
         let pendingTimerPlayback = null;
         async function flushTimerPlayback() {
-            if (!connected || busy || !pendingTimerPlayback) return;
+            if (!localId || !playlistsReady || busy || !pendingTimerPlayback) return;
             const action = pendingTimerPlayback;
             pendingTimerPlayback = null;
-            await sendSpotifyAction(action);
+            if (action !== 'pause' || playback.active) await sendSpotifyAction(action);
         }
         window.addEventListener('timer-status-change', event => {
             const timer = event.detail;
@@ -2038,18 +1979,18 @@
             btnRepeat.setAttribute('aria-pressed', String(repeat !== 'off'));
             btnRepeat.title = btnRepeat.ariaLabel = `Repeat ${repeat === 'context' ? 'playlist' : repeat === 'track' ? 'song' : 'off'}`;
             document.getElementById('spotifyRepeatOne').classList.toggle('d-none', repeat !== 'track');
-            trackInfo.textContent = playback.active ? `${playback.track_name} — ${playback.artists}` : 'Open Spotify on your selected device to start listening.';
+            trackInfo.textContent = playback.track_name ? `${playback.track_name} — ${playback.artists}` : (localId ? 'Playing on this device' : 'Connecting to Spotify…');
             const disallows = playback.disallows || {};
             const restrictions = [playing ? 'pausing' : 'resuming', 'skipping_next', 'skipping_prev', 'toggling_shuffle', ['toggling_repeat_context', 'toggling_repeat_track']];
             buttons.forEach((button, index) => {
                 const restriction = restrictions[index];
-                button.disabled = busy || (Array.isArray(restriction)
+                button.disabled = busy || !localId || !playlistsReady || (index > 0 && !playback.active) || (Array.isArray(restriction)
                     ? restriction.some(action => disallows[action])
                     : !!disallows[restriction]);
             });
             seek.disabled = busy || !playback.duration_ms || !!disallows.seeking;
             const volumeAvailable = playback.supports_volume && Number.isInteger(playback.volume_percent)
-                && !!playback.device_id && (!deviceSelect.value || deviceSelect.value === playback.device_id);
+                && !!localId && localId === playback.device_id;
             volume.disabled = busy || !!roundVolume || !volumeAvailable;
             if (!volumeAvailable || Number(volume.dataset.synced) !== playback.volume_percent) {
                 volume.value = volumeAvailable ? playback.volume_percent : 0;
@@ -2064,7 +2005,7 @@
             }
         }
         async function refreshPlayback() {
-            if (polling || busy || !connected || document.hidden) return;
+            if (polling || busy || !localId || document.hidden) return;
             polling = true;
             const revision = commandRevision;
             try {
@@ -2072,6 +2013,12 @@
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Unable to read playback');
                 if (revision !== commandRevision || performance.now() < settleUntil) return;
+                if (data.device_id !== localId) {
+                    roundVolume = null;
+                    playback = { active: false, is_playing: false, progress_ms: 0, duration_ms: 0 };
+                    renderPlayback();
+                    return;
+                }
                 playback = {
                     ...data,
                     active: data.active === true,
@@ -2127,7 +2074,6 @@
             roundVolume = {
                 round: timer.current_round,
                 phase: timer.current_state,
-                device: playback.device_id,
                 normal: playback.volume_percent,
                 low: Math.floor(playback.volume_percent / 2),
                 sent: playback.volume_percent,
@@ -2140,10 +2086,9 @@
             const volumePercent = Math.round(target);
             if (volumePercent === roundVolume.sent) return true;
             if (await sendSpotifyAction('volume', {
-                device_id: roundVolume.device,
                 volume_percent: volumePercent
             })) {
-                roundVolume.sent = volumePercent;
+                if (roundVolume) roundVolume.sent = volumePercent;
                 return true;
             }
             nextVolumeAttempt = performance.now() + 2000;
@@ -2151,7 +2096,8 @@
         }
 
         async function sendSpotifyAction(action, extra = {}) {
-            if (busy) return;
+            if (busy || !localId || !playlistsReady) return false;
+            const target = localId;
             const requestAction = action === 'play' && playback.active && !playlistChanged ? 'resume' : action;
             busy = true;
             commandRevision++;
@@ -2164,11 +2110,12 @@
                     body: JSON.stringify({
                         action: requestAction,
                         playlist_uri: requestAction === 'play' ? (playlistSelect.value || undefined) : undefined,
-                        device_id: deviceSelect.value || undefined,
-                        ...extra
+                        ...extra,
+                        device_id: target
                     })
                 });
                 const data = await res.json();
+                if (target !== localId) return false;
                 if (!res.ok) throw new Error(data.error || `Spotify ${action} failed`);
                 if (action === 'play') { playlistChanged = false; playback.active = true; playback.is_playing = true; }
                 if (action === 'pause') playback.is_playing = false;
@@ -2176,7 +2123,7 @@
                 if (action === 'repeat') playback.repeat_state = extra.state;
                 if (action === 'seek') playback.progress_ms = extra.position_ms;
                 if (action === 'volume') {
-                    if (extra.device_id === playback.device_id) playback.volume_percent = extra.volume_percent;
+                    playback.volume_percent = extra.volume_percent;
                 } else {
                     sampledAt = performance.now();
                 }
@@ -2206,7 +2153,7 @@
         volume.addEventListener('input', () => { volumeValue.textContent = `${volume.value}%`; });
         volume.addEventListener('change', () => {
             if (!volume.disabled) {
-                sendSpotifyAction('volume', { volume_percent: Number(volume.value), device_id: playback.device_id });
+                sendSpotifyAction('volume', { volume_percent: Number(volume.value) });
             }
         });
         seek.addEventListener('change', () => {
@@ -2222,7 +2169,7 @@
         }, 250);
         setInterval(refreshPlayback, 5000);
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && connected) { refreshPlayback(); loadSpotifyDevices(); }
+            if (!document.hidden && connected) refreshPlayback();
         });
 
         (async function initSpotifyPanel() {
@@ -2243,11 +2190,11 @@
                 connectedState.classList.remove('d-none');
                 connectedInfo.classList.remove('d-none');
                 displayNameEl.textContent = data.display_name || 'Spotify user';
-                await Promise.all([
-                    loadSpotifyPlaylists(data.last_playlist_uri),
-                    loadSpotifyDevices(data.last_device_id)
-                ]);
-                await refreshPlayback();
+                renderPlayback();
+                startLocalPlayer();
+                await loadSpotifyPlaylists(data.last_playlist_uri);
+                playlistsReady = true;
+                renderPlayback();
                 flushTimerPlayback();
             } catch (e) {
                 showSpotifyError(`Unable to check Spotify connection: ${e.message}`);

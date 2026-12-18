@@ -1,4 +1,9 @@
+from django.contrib.auth import get_user_model
+from django.db import connection, transaction
+from django.db.models import F
+from django.views.decorators.cache import never_cache
 from django.shortcuts import render, redirect
+from notifications import realtime
 from django.urls import reverse_lazy
 from django.views.generic import ListView, CreateView, UpdateView, DeleteView, DetailView
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -11,7 +16,11 @@ class TimerListView(LoginRequiredMixin, ListView):
     context_object_name = 'timers'
 
     def get_queryset(self):
-        return Timer.objects.filter(user=self.request.user).order_by('-created_at')
+        timers = Timer.objects.filter(user=self.request.user).order_by("-created_at")
+        now = timezone.now()
+        for timer in timers:
+            timer.sync_state(save=False, now=now)
+        return timers
 
 class TimerCreateView(LoginRequiredMixin, CreateView):
     model = Timer
@@ -50,7 +59,7 @@ class TimerRunView(LoginRequiredMixin, DetailView):
 
     def get_object(self, queryset=None):
         obj = super().get_object(queryset)
-        obj.sync_state()
+        obj.sync_state(save=False)
         return obj
 
     def get_context_data(self, **kwargs):
@@ -61,144 +70,172 @@ class TimerRunView(LoginRequiredMixin, DetailView):
 
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from django.utils import timezone
 import json
 
-def timer_clock_response(view):
-    """Measure server processing separately from network transit time."""
-    from functools import wraps
-
-    @wraps(view)
-    def wrapped(request, *args, **kwargs):
-        received = timezone.now().isoformat()
-        response = view(request, *args, **kwargs)
-        if isinstance(response, JsonResponse):
-            payload = json.loads(response.content)
-            payload['server_received_at'] = received
-            payload['server_time'] = timezone.now().isoformat()
-            response.content = json.dumps(payload)
-            response['Cache-Control'] = 'no-store'
-        return response
-    return wrapped
+@require_GET
+@never_cache
+def timer_clock(request):
+    # A Cast receiver has no login cookie. This route exposes only UTC time.
+    received = timezone.now()
+    return JsonResponse({"server_received_at": received.isoformat(), "server_time": timezone.now().isoformat()})
 
 
 @login_required
-@timer_clock_response
+@require_GET
+@never_cache
 def active_timer_state(request):
-    timer = Timer.objects.filter(user=request.user, status__in=['RUNNING', 'PAUSED']).first()
-    if not timer:
-        return JsonResponse({'active': False})
-    
-    timer.sync_state()
-    data = timer.to_dict()
-    data['active'] = True
-    return JsonResponse(data)
+    received_at = timezone.now()
+    candidates = Timer.objects.filter(user=request.user, status__in=["RUNNING", "PAUSED"]).order_by("pk")
+    for timer in candidates:
+        timer.sync_state(save=False, now=received_at)
+        if timer.status != "DONE":
+            return JsonResponse(dict(timer.to_dict(), active=True, server_received_at=received_at.isoformat()))
+    return JsonResponse({"active": False, "server_received_at": received_at.isoformat(),
+                         "server_time": timezone.now().isoformat()})
+
 
 @login_required
-@timer_clock_response
+@require_GET
+@never_cache
 def timer_state(request, pk):
+    received_at = timezone.now()
     try:
         timer = Timer.objects.get(pk=pk, user=request.user)
     except Timer.DoesNotExist:
-        return JsonResponse({'error': 'Timer not found'}, status=404)
-        
-    timer.sync_state()
-    return JsonResponse(timer.to_dict())
+        return JsonResponse({"error": "Timer not found"}, status=404)
+    timer.sync_state(save=False)
+    return JsonResponse(dict(timer.to_dict(), server_received_at=received_at.isoformat()))
+
 
 @login_required
 @require_POST
-@timer_clock_response
 def timer_action(request, pk):
+    received_at = timezone.now()
+    with transaction.atomic():
+        # Serialize switches across all timers of this user, even when none is active.
+        if connection.vendor == "sqlite":
+            # SQLite has no SELECT FOR UPDATE. Acquire the writer before reading.
+            Timer.objects.filter(pk=pk, user=request.user).update(revision=F("revision"))
+        else:
+            get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        result = _apply_action(request, pk)
+    # Timestamp after post-commit publishing, which can take seconds.
+    if isinstance(result, JsonResponse):
+        data = json.loads(result.content)
+        status = result.status_code
+    else:
+        data = result.to_dict()
+        status = 200
+    data.update(server_received_at=received_at.isoformat(), server_time=timezone.now().isoformat())
+    return JsonResponse(data, status=status, headers={"Cache-Control": "no-store"})
+
+
+def _save_command(timer):
+    timer.revision += 1
+    timer.save(update_fields=[
+        "status", "current_round", "current_state", "time_remaining", "last_started_at",
+        "paused_fraction_ms", "revision", "updated_at",
+    ])
+    payload = timer.to_dict()
+    transaction.on_commit(lambda: realtime.publish_timer_update(timer.user_id, payload), robust=True)
+
+
+def _apply_action(request, pk):
     try:
-        timer = Timer.objects.get(pk=pk, user=request.user)
+        timer = Timer.objects.select_for_update().get(pk=pk, user=request.user)
     except Timer.DoesNotExist:
-        return JsonResponse({'error': 'Timer not found'}, status=404)
-        
+        return JsonResponse({"error": "Timer not found"}, status=404)
     try:
         data = json.loads(request.body)
-        action = data.get('action')
-    except (json.JSONDecodeError, TypeError):
+    except (json.JSONDecodeError, TypeError, UnicodeDecodeError):
         data = request.POST
-        action = request.POST.get('action')
-        
-    if not action or action not in ['start', 'pause', 'reset', 'complete']:
-        return JsonResponse({'error': 'Invalid or missing action'}, status=400)
+    if not hasattr(data, "get"):
+        return JsonResponse({"error": "Invalid request body."}, status=400)
 
-    if action == 'complete':
-        # Another screen may already have reset or restarted this workout.
-        if timer.status == 'READY':
+    action = data.get("action")
+    if action not in ("start", "pause", "reset", "complete"):
+        return JsonResponse({"error": "Invalid or missing action."}, status=400)
+
+    if data.get("revision", timer.revision) != timer.revision:
+        return JsonResponse({"error": "Timer changed. Review the current state and try again."}, status=409)
+
+    now = timezone.now()
+    timer.sync_state(save=False, now=now)
+    if action == "complete":
+        if timer.status == "READY":
             return JsonResponse(timer.to_dict())
-        if timer.get_current_timer_state()[0] != 'DONE':
-            return JsonResponse({'error': 'This workout has not finished.'}, status=409)
-        action = 'reset'
+        if timer.status != "DONE":
+            return JsonResponse({"error": "This workout has not finished."}, status=409)
+        action = "reset"
         data = dict(data, confirmed_reset=True)
-        
-    if action == 'start':
-        # Pause/Reset other active timers for this user
-        other_timers = list(Timer.objects.filter(user=request.user, status__in=['RUNNING', 'PAUSED']).exclude(id=timer.id).order_by('pk'))
+
+    if action == "start":
+        other_timers = list(
+            Timer.objects.select_for_update().filter(user=request.user, status__in=["RUNNING", "PAUSED"])
+            .exclude(pk=timer.pk)
+            .order_by("pk")
+        )
+        for other in other_timers:
+            other.sync_state(save=False, now=now)
+        other_timers = [other for other in other_timers if other.status != "DONE"]
         other_ids = [other.pk for other in other_timers]
-        if other_ids and data.get('confirmed_reset_timer_ids') != other_ids:
+        revisions = [other.revision for other in other_timers]
+        if other_ids and (data.get("confirmed_reset_timer_ids") != other_ids
+                          or data.get("confirmed_revisions", revisions) != revisions):
             return JsonResponse({
-                'confirmation_required': True,
-                'message': 'Starting this timer will reset these active timers and erase their progress: ' + ', '.join(other.name for other in other_timers) + '. Continue?',
-                'confirmation': {'confirmed_reset_timer_ids': other_ids},
+                "confirmation_required": True,
+                "message": "Starting this timer will reset these active timers and erase their progress: "
+                           + ", ".join(other.name for other in other_timers) + ". Continue?",
+                "confirmation": {"confirmed_reset_timer_ids": other_ids, "confirmed_revisions": revisions},
             }, status=409)
-        for ot in other_timers:
-            ot.status = 'READY'
-            ot.time_remaining = ot.duration
-            ot.current_round = 1
-            ot.current_state = 'WORK'
-            ot.last_started_at = None
-            ot.save(update_fields=['status', 'time_remaining', 'current_round', 'current_state', 'last_started_at'])
-            # Publish change to Ably
-            try:
-                from notifications.realtime import publish_timer_update
-                publish_timer_update(request.user.id, ot.to_dict())
-            except Exception:
-                pass
-                
-        if timer.status in ['READY', 'DONE']:
-            timer.status = 'RUNNING'
+        for other in other_timers:
+            other.status = "READY"
+            other.time_remaining = other.duration
+            other.current_round = 1
+            other.current_state = "WORK"
+            other.last_started_at = None
+            other.paused_fraction_ms = 0
+            _save_command(other)
+
+        if timer.status in ("READY", "DONE"):
+            timer.status = "RUNNING"
             timer.current_round = 1
-            timer.current_state = 'WORK'
+            timer.current_state = "WORK"
             timer.time_remaining = timer.duration
-            timer.last_started_at = timezone.now()
-        elif timer.status == 'PAUSED':
-            timer.status = 'RUNNING'
-            timer.last_started_at = timezone.now()
-            
-    elif action == 'pause':
-        timer.sync_state(save=False)
-        if timer.status == 'RUNNING':
-            _, _, _, remaining = timer.get_current_timer_state()
-            timer.status = 'PAUSED'
+            timer.last_started_at = now
+            timer.paused_fraction_ms = 0
+        elif timer.status == "PAUSED":
+            timer.status = "RUNNING"
+            timer.last_started_at = now - timezone.timedelta(milliseconds=timer.paused_fraction_ms)
+            timer.paused_fraction_ms = 0
+
+    elif action == "pause":
+        if timer.status == "RUNNING":
+            _, _, _, remaining = timer.get_current_timer_state(now)
+            timer.paused_fraction_ms = (now - timer.last_started_at).microseconds // 1000
+            timer.status = "PAUSED"
             timer.time_remaining = remaining
             timer.last_started_at = None
-            
-    elif action == 'reset':
-        if timer.status in ('RUNNING', 'PAUSED') and data.get('confirmed_reset') is not True:
+
+    elif action == "reset":
+        if timer.status in ("RUNNING", "PAUSED") and data.get("confirmed_reset") is not True:
             return JsonResponse({
-                'confirmation_required': True,
-                'message': 'Reset this timer? Current workout progress will be lost.',
-                'confirmation': {'confirmed_reset': True},
+                "confirmation_required": True,
+                "message": "Reset this timer? Current workout progress will be lost.",
+                "confirmation": {"confirmed_reset": True},
             }, status=409)
-        timer.status = 'READY'
+        timer.status = "READY"
         timer.current_round = 1
-        timer.current_state = 'WORK'
+        timer.current_state = "WORK"
         timer.time_remaining = timer.duration
         timer.last_started_at = None
-        
-    timer.save(update_fields=['status', 'current_round', 'current_state', 'time_remaining', 'last_started_at'])
-    
-    # Publish update to Ably
-    try:
-        from notifications.realtime import publish_timer_update
-        publish_timer_update(request.user.id, timer.to_dict())
-    except Exception as e:
-        print(f"Ably action publish failed: {e}")
-        
-    return JsonResponse(timer.to_dict())
+
+        timer.paused_fraction_ms = 0
+
+    _save_command(timer)
+    return timer
 
 
 # =============================================================================
@@ -281,7 +318,6 @@ def spotify_status(request):
         'configured': True,
         'display_name': account.display_name,
         'last_playlist_uri': account.last_playlist_uri,
-        'last_device_id': account.last_device_id,
     })
 
 
@@ -298,15 +334,18 @@ def spotify_playlists(request):
 
 
 @login_required
-def spotify_devices(request):
+@require_POST
+@never_cache
+def spotify_player_token(request):
+    """Give the browser player only the signed-in user's short-lived token."""
     account = SpotifyAccount.objects.filter(user=request.user).first()
     if not account:
         return JsonResponse({'error': 'Spotify account not connected'}, status=400)
     try:
-        devices = spotify_client.get_devices(account)
-        return JsonResponse({'devices': devices})
-    except Exception as exc:
-        return JsonResponse({'error': str(exc)}, status=502)
+        token = spotify_client.ensure_valid_token(account)
+    except Exception:
+        return JsonResponse({'error': 'Reconnect Spotify to restore playback.'}, status=502)
+    return JsonResponse({'access_token': token})
 
 
 @login_required
@@ -341,14 +380,11 @@ def spotify_control(request):
         if type(volume) is not int or not 0 <= volume <= 100:
             return JsonResponse({'error': 'Volume must be an integer between 0 and 100'}, status=400)
 
+    if not isinstance(device_id, str) or not device_id.strip():
+        return JsonResponse({'error': 'Local Spotify player is not ready'}, status=400)
     if playlist_uri:
         account.last_playlist_uri = playlist_uri
-    if device_id:
-        account.last_device_id = device_id
-    if playlist_uri or device_id:
-        account.save(update_fields=['last_playlist_uri', 'last_device_id', 'updated_at'])
-
-    device_id = device_id or account.last_device_id or None
+        account.save(update_fields=['last_playlist_uri', 'updated_at'])
 
     try:
         if action == 'play':

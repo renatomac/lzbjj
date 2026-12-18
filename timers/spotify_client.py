@@ -13,8 +13,10 @@ AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 API_BASE_URL = "https://api.spotify.com/v1"
 
-# Scopes needed to read the user's playlists, see their devices, and control playback.
+# Scopes needed to read the user's playlists, stream locally, and control playback.
 SCOPES = " ".join([
+    "streaming",
+    "user-read-private",
     "playlist-read-private",
     "playlist-read-collaborative",
     "user-read-playback-state",
@@ -114,12 +116,6 @@ def get_playlists(account) -> List[Dict[str, Any]]:
     return playlists
 
 
-def get_devices(account) -> List[Dict[str, Any]]:
-    response = requests.get(f"{API_BASE_URL}/me/player/devices", headers=_auth_headers(account), timeout=15)
-    response.raise_for_status()
-    return response.json().get("devices", [])
-
-
 def start_playback(account, playlist_uri: Optional[str] = None, device_id: Optional[str] = None) -> None:
     params = {"device_id": device_id} if device_id else {}
     payload: Dict[str, Any] = {}
@@ -172,7 +168,7 @@ def _raise_for_playback_error(response: requests.Response) -> None:
     if response.status_code == 204 or response.ok:
         return
     if response.status_code == 404:
-        raise SpotifyPlaybackError("No active Spotify device found. Open Spotify on a device and try again.")
+        raise SpotifyPlaybackError("Local Spotify playback is unavailable. Try Play again.")
     if response.status_code == 403:
         raise SpotifyPlaybackError("Playback control requires a Spotify Premium account.")
     try:

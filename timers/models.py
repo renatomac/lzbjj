@@ -34,6 +34,8 @@ class Timer(models.Model):
     current_state = models.CharField(max_length=10, choices=STATE_CHOICES, default='WORK')
     time_remaining = models.PositiveIntegerField(null=True, blank=True)
     last_started_at = models.DateTimeField(null=True, blank=True)
+    paused_fraction_ms = models.PositiveSmallIntegerField(default=0)
+    revision = models.PositiveBigIntegerField(default=0)
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -66,6 +68,7 @@ class Timer(models.Model):
                 self.current_round = 1
                 self.current_state = 'WORK'
                 self.last_started_at = None
+                self.paused_fraction_ms = 0
         super().save(*args, **kwargs)
 
     def get_current_timer_state(self, now=None):
@@ -91,8 +94,12 @@ class Timer(models.Model):
                 elapsed -= time_remaining
                 if current_state == 'WORK':
                     if current_round < self.rounds:
-                        current_state = 'REST'
-                        time_remaining = self.interval
+                        if self.interval:
+                            current_state = 'REST'
+                            time_remaining = self.interval
+                        else:
+                            current_round += 1
+                            time_remaining = self.duration
                     else:
                         status = 'DONE'
                         current_state = 'WORK'
@@ -105,9 +112,9 @@ class Timer(models.Model):
 
         return status, current_state, current_round, time_remaining
 
-    def sync_state(self, save=True):
+    def sync_state(self, save=True, now=None):
         from django.utils import timezone
-        now = timezone.now()
+        now = now or timezone.now()
         new_status, new_state, new_round, new_remaining = self.get_current_timer_state(now)
         # Countdown reads must not rebase the anchor or discard fractional seconds.
         # Persist only phase/status transitions.
@@ -143,6 +150,7 @@ class Timer(models.Model):
         from django.utils import timezone
         return {
             'id': self.id,
+            'revision': self.revision,
             'name': self.name,
             'status': self.status,
             'current_state': self.current_state,

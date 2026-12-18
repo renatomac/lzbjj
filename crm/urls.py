@@ -1,3 +1,4 @@
+from django.views.decorators.cache import never_cache
 from django.contrib.auth.decorators import login_required
 from django.urls import path
 from django.views.generic import TemplateView
@@ -84,7 +85,7 @@ urlpatterns = [
     path("members/<int:member_id>/trial/<str:action>/", views.trial_action, name="trial_action"),
     path("ajax/members/", views.member_autocomplete, name="member_autocomplete"),
     path("read/<int:pk>/", views.mark_notification_read, name="mark_read"),
-    path('cast-receiver/', TemplateView.as_view(template_name='timers/cast_receiver.html'), name='cast_receiver'),
+    path('cast-receiver/', never_cache(TemplateView.as_view(template_name='timers/cast_receiver.html')), name='cast_receiver'),
     path('tv/', TemplateView.as_view(template_name='timers/TV.html'), name='tv_timer'),
     # API Routes
 ]

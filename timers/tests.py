@@ -2,7 +2,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from .models import Timer
+from unittest.mock import patch
+from .models import SpotifyAccount, Timer
 import datetime
 
 User = get_user_model()
@@ -43,6 +44,30 @@ class TimerStateTestCase(TestCase):
         self.assertContains(response, 'btnSpotifyPlay')
         self.assertContains(response, 'spotifyPlaylistSelect')
         self.assertContains(response, 'Connect Spotify')
+        self.assertContains(response, 'https://sdk.scdn.co/spotify-player.js')
+        self.assertNotContains(response, 'spotifyDeviceSelect')
+        self.assertNotContains(response, 'btnSpotifyRefreshDevices')
+
+    def test_local_spotify_player(self):
+        self.client.force_login(self.user)
+        account = SpotifyAccount.objects.create(
+            user=self.user, access_token='temporary', refresh_token='private',
+            expires_at=timezone.now() + datetime.timedelta(hours=1), last_device_id='remote',
+        )
+        url = reverse('timers:spotify_player_token')
+        self.assertEqual(self.client.get(url).status_code, 405)
+        response = self.client.post(url)
+        self.assertEqual(response.json(), {'access_token': 'temporary'})
+        self.assertIn('no-store', response['Cache-Control'])
+        control = reverse('timers:spotify_control')
+        with patch('timers.spotify_client.start_playback') as play:
+            self.assertEqual(self.client.post(control, {'action': 'play'}).status_code, 400)
+            play.assert_not_called()
+            response = self.client.post(control, {'action': 'play', 'device_id': 'browser'})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(play.call_args.kwargs['device_id'], 'browser')
+        account.refresh_from_db()
+        self.assertEqual(account.last_device_id, 'remote')
 
     def test_start_timer(self):
         now = timezone.now()

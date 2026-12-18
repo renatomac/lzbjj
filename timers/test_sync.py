@@ -29,8 +29,9 @@ class TimerSyncTests(TestCase):
         self.assertEqual(self.timer.get_current_timer_state(now), ('RUNNING', 'WORK', 2, 7))
         self.assertEqual(publish.call_count, 2)
 
+    @patch('timers.views.transaction.on_commit', side_effect=lambda fn, **kwargs: fn())
     @patch('notifications.realtime.publish_timer_update')
-    def test_response_clock_excludes_publishing_delay(self, publish):
+    def test_response_clock_excludes_publishing_delay(self, publish, on_commit):
         current = [self.start]
         def delayed_publish(*args):
             current[0] += timedelta(seconds=3)
